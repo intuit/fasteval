@@ -391,6 +391,100 @@ class TestToolCallAccuracyMetric:
         assert result.score == 0.0
 
 
+class TestToolCallAccuracyOptionalTools:
+    """Optional tools (required=False) must not stand in for required ones."""
+
+    @pytest.mark.asyncio
+    async def test_optional_call_does_not_replace_missing_required(self):
+        metric = ToolCallAccuracyMetric(threshold=0.8)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[ToolCall(name="validate_user")],
+                expected_tools=[
+                    ExpectedTool(name="search_flights"),
+                    ExpectedTool(name="validate_user", required=False),
+                ],
+            )
+        )
+        assert result.score == 0.0
+        assert result.passed is False
+        assert result.details["missing"] == ["search_flights"]
+
+    @pytest.mark.asyncio
+    async def test_optional_call_does_not_replace_missing_required_ignore_extra(
+        self,
+    ):
+        metric = ToolCallAccuracyMetric(threshold=0.8, ignore_extra=True)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[ToolCall(name="validate_user")],
+                expected_tools=[
+                    ExpectedTool(name="search_flights"),
+                    ExpectedTool(name="validate_user", required=False),
+                ],
+            )
+        )
+        assert result.score == 0.0
+        assert result.passed is False
+
+    @pytest.mark.asyncio
+    async def test_optional_call_is_not_penalized(self):
+        metric = ToolCallAccuracyMetric(threshold=0.8, ignore_extra=False)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[
+                    ToolCall(name="search_flights"),
+                    ToolCall(name="validate_user"),
+                    ToolCall(name="book_flight"),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="search_flights"),
+                    ExpectedTool(name="validate_user", required=False),
+                    ExpectedTool(name="book_flight"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+        assert result.details["extra"] == []
+        assert result.details["optional_called"] == ["validate_user"]
+
+    @pytest.mark.asyncio
+    async def test_skipping_optional_tool_is_not_penalized(self):
+        metric = ToolCallAccuracyMetric(threshold=0.8)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[
+                    ToolCall(name="search_flights"),
+                    ToolCall(name="book_flight"),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="search_flights"),
+                    ExpectedTool(name="validate_user", required=False),
+                    ExpectedTool(name="book_flight"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("ignore_extra", [False, True])
+    async def test_only_optional_tools_none_called(self, ignore_extra):
+        metric = ToolCallAccuracyMetric(threshold=0.8, ignore_extra=ignore_extra)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[],
+                expected_tools=[ExpectedTool(name="validate_user", required=False)],
+            )
+        )
+        assert result.score == 1.0
+        assert result.passed is True
+
+
 # ── ToolSequenceMetric ───────────────────────────────────────────────────────
 
 
@@ -469,6 +563,67 @@ class TestToolSequenceMetric:
             )
         )
         assert result.score == 1.0
+
+
+class TestToolSequenceOptionalTools:
+    """Calling an optional tool between required ones keeps the order intact."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("strict", [True, False])
+    async def test_optional_call_keeps_sequence(self, strict):
+        metric = ToolSequenceMetric(threshold=0.8, strict=strict)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[
+                    ToolCall(name="search_flights"),
+                    ToolCall(name="validate_user"),
+                    ToolCall(name="book_flight"),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="search_flights"),
+                    ExpectedTool(name="validate_user", required=False),
+                    ExpectedTool(name="book_flight"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+        assert result.passed is True
+
+    @pytest.mark.asyncio
+    async def test_optional_wildcard_does_not_shadow_required(self):
+        metric = ToolSequenceMetric(strict=True)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[ToolCall(name="search_flights")],
+                expected_tools=[
+                    ExpectedTool(name="search_*", required=False),
+                    ExpectedTool(name="search_flights"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+
+    @pytest.mark.asyncio
+    async def test_wrong_order_still_fails(self):
+        metric = ToolSequenceMetric(strict=True)
+        result = await metric.evaluate(
+            EvalInput(
+                actual_output="result",
+                tool_calls=[
+                    ToolCall(name="book_flight"),
+                    ToolCall(name="validate_user"),
+                    ToolCall(name="search_flights"),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="search_flights"),
+                    ExpectedTool(name="validate_user", required=False),
+                    ExpectedTool(name="book_flight"),
+                ],
+            )
+        )
+        assert result.score == 0.0
 
 
 # ── ToolArgsMatchMetric ──────────────────────────────────────────────────────

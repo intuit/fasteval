@@ -54,6 +54,8 @@ score = matched_tools / max(expected_required, actual_count)
 
 The metric compares actual tool names against expected tool patterns, counts how many required tools were called, and optionally penalizes extra tool calls.
 
+Optional tools (`required=False`) are neutral: calling one doesn't add to `matched_tools`, isn't counted in `actual_count`, and isn't reported as extra. Skipping one costs nothing. An optional tool can never stand in for a missing required one.
+
 ## The `ExpectedTool` Model
 
 ```python
