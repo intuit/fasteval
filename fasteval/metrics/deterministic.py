@@ -484,16 +484,16 @@ class ToolCallAccuracyMetric(Metric):
 
         # Get actual tool names
         actual_names = [tc.name for tc in actual_tools]
+        required_tools = [exp for exp in expected_tools if exp.required]
+        optional_tools = [exp for exp in expected_tools if not exp.required]
 
-        # Match expected tools against actual
+        # Match required tools against actual. Optional tools neither add to
+        # the score nor count against it.
         matched: List[str] = []
         missing: List[str] = []
-        required_count = 0
+        required_count = len(required_tools)
 
-        for expected in expected_tools:
-            if expected.required:
-                required_count += 1
-
+        for expected in required_tools:
             # Check if any actual tool matches this expected tool
             found = False
             for actual_name in actual_names:
@@ -503,8 +503,18 @@ class ToolCallAccuracyMetric(Metric):
                     found = True
                     break
 
-            if not found and expected.required:
+            if not found:
                 missing.append(expected.name)
+
+        # Calls that only match an optional tool are allowed, not extra
+        optional_calls = [
+            actual_name
+            for actual_name in actual_names
+            if not any(
+                _match_tool_name(actual_name, exp.name) for exp in required_tools
+            )
+            and any(_match_tool_name(actual_name, exp.name) for exp in optional_tools)
+        ]
 
         # Calculate extra tools (not matching any expected pattern)
         extra: List[str] = []
@@ -518,15 +528,11 @@ class ToolCallAccuracyMetric(Metric):
         # Calculate score
         if self.ignore_extra:
             # Score based only on required tools found
-            denominator = required_count if required_count > 0 else 1
-            score = len(matched) / denominator
+            denominator = required_count
         else:
             # Penalize extra tools
-            denominator = max(required_count, len(actual_names))
-            if denominator == 0:
-                score = 1.0
-            else:
-                score = len(matched) / denominator
+            denominator = max(required_count, len(actual_names) - len(optional_calls))
+        score = len(matched) / denominator if denominator > 0 else 1.0
 
         score = min(1.0, max(0.0, score))
 
@@ -547,6 +553,7 @@ class ToolCallAccuracyMetric(Metric):
                 "matched": matched,
                 "missing": missing,
                 "extra": extra,
+                "optional_called": optional_calls,
                 "required_count": required_count,
                 "actual_count": len(actual_names),
             },
@@ -644,8 +651,11 @@ class ToolSequenceMetric(Metric):
                 reasoning="No required tools in expected sequence",
             )
 
-        # Map actual to expected patterns (for wildcard support)
-        matched_sequence = self._match_sequences(actual_names, expected_tools)
+        # Map actual to expected patterns (for wildcard support). Only required
+        # tools form the sequence, so calling an optional tool doesn't break it.
+        matched_sequence = self._match_sequences(
+            actual_names, [exp for exp in expected_tools if exp.required]
+        )
 
         if self.strict:
             # Exact sequence match
