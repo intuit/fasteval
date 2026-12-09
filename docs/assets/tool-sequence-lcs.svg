@@ -70,8 +70,8 @@
       <rect width="380" height="35" rx="12" fill="#eef2ff"/>
       <rect y="25" width="380" height="10" fill="#eef2ff"/>
       <text x="190" y="23" text-anchor="middle" font-size="13" font-weight="700" fill="#4f46e5">SCORE CALCULATION</text>
-      <text x="190" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#64748b">LCS LENGTH / MAX(EXPECTED, ACTUAL)</text>
-      <text x="190" y="102" text-anchor="middle" font-size="28" font-weight="800" fill="#1e293b">3 / 4 = 0.75</text>
+      <text x="190" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#64748b">LCS LENGTH / MAX(EXPECTED, MATCHED)</text>
+      <text x="190" y="102" text-anchor="middle" font-size="28" font-weight="800" fill="#1e293b">3 / 3 = 1.00</text>
     </g>
 
     <g transform="translate(420, 0)" filter="url(#shadow)">
