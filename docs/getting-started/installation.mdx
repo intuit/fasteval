@@ -81,27 +81,61 @@ All three Claude 3 models share the same 200K context window. `claude-3-haiku` i
 
 ### Azure OpenAI
 
-If you're on Azure — or need to be for compliance reasons:
+There is no built-in Azure client, and fasteval does not read `AZURE_OPENAI_*` variables. Wrap the `openai` package's
+Azure client in a small [custom provider](/docs/advanced/providers#custom-provider):
 
-```bash
-pip install openai
+```python
+import os
 
-export AZURE_OPENAI_API_KEY=your-key
-export AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/
-export AZURE_OPENAI_DEPLOYMENT=your-deployment-name
+from openai import AsyncAzureOpenAI
+import fasteval as fe
+
+
+class AzureJudge:
+    def __init__(self, deployment: str):
+        self.deployment = deployment
+        self.client = AsyncAzureOpenAI(
+            api_key=os.environ["AZURE_OPENAI_API_KEY"],
+            azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],  # https://your-resource.openai.azure.com/
+            api_version="2024-10-21",
+        )
+
+    async def invoke(self, messages) -> str:
+        response = await self.client.chat.completions.create(
+            model=self.deployment, messages=messages, temperature=0.0
+        )
+        return response.choices[0].message.content or ""
+
+
+fe.set_default_provider(AzureJudge("your-deployment-name"))
 ```
 
 ### Ollama (Local)
 
-Run evaluations locally for free, with complete data privacy:
+Run evaluations locally for free, with complete data privacy. Ollama serves an OpenAI-compatible API, so use
+`OpenAIClient` pointed at it. fasteval does not read `OLLAMA_HOST`; pass the URL explicitly:
 
 ```bash
 # Install from https://ollama.ai
 ollama pull llama3.2
-ollama pull mistral
-
-export OLLAMA_HOST=http://localhost:11434
 ```
+
+```python
+import fasteval as fe
+from fasteval import OpenAIClient
+
+fe.set_default_provider(
+    OpenAIClient(
+        model="llama3.2",
+        base_url="http://localhost:11434/v1",
+        api_key="ollama",  # required by the openai package, ignored by Ollama
+    )
+)
+```
+
+The same works for any OpenAI-compatible server (vLLM, LM Studio, OpenRouter): change `base_url` and `model`.
+Per-metric `model="llama3.2"` is not recognised (only `gpt-`, `o1-`, `o3-` and `claude` names are); use
+`llm_client=OpenAIClient(...)` on the metric instead.
 
 **Trade-offs:**
 - ✅ Free, private, no network needed
