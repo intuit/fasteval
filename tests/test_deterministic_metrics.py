@@ -1,6 +1,7 @@
 """Tests for fasteval.metrics.deterministic."""
 
 import re
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import BaseModel
@@ -475,6 +476,79 @@ class TestToolSequenceMetric:
 
 
 class TestToolArgsMatchMetric:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reverse", [False, True])
+    async def test_repeated_calls_match_distinct_arguments(self, reverse: bool) -> None:
+        calls = [
+            ToolCall(name="weather", arguments={"city": "Oslo"}),
+            ToolCall(name="weather", arguments={"city": "Kyoto"}),
+        ]
+        result = await ToolArgsMatchMetric().evaluate(
+            EvalInput(
+                tool_calls=calls[::-1] if reverse else calls,
+                expected_tools=[
+                    ExpectedTool(name="weather", args={"city": "OSLO"}),
+                    ExpectedTool(name="weather", args={"city": "Kyoto"}),
+                ],
+            )
+        )
+        assert result.score == 1.0
+        assert result.passed
+
+    @pytest.mark.asyncio
+    async def test_one_call_cannot_satisfy_two_expectations(self) -> None:
+        expected = ExpectedTool(name="weather", args={"city": "Oslo"})
+        result = await ToolArgsMatchMetric().evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name="weather", arguments={"city": "Oslo"})],
+                expected_tools=[expected, expected],
+            )
+        )
+        assert result.score == 0.5
+        assert not result.passed
+        assert [row["status"] for row in result.details["tools"]] == [
+            "called",
+            "not_called",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_overlapping_patterns_maximize_total_argument_matches(self) -> None:
+        result = await ToolArgsMatchMetric().evaluate(
+            EvalInput(
+                tool_calls=[
+                    ToolCall(name="search_air", arguments={"city": "Oslo", "day": 1}),
+                    ToolCall(name="search_rail", arguments={"city": "Oslo"}),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="search_*", args={"city": "Oslo", "day": 1}),
+                    ExpectedTool(name="search_air", args={"city": "Oslo", "day": 1}),
+                ],
+            )
+        )
+        assert result.score == 0.75
+        broad, specific = result.details["tools"]
+        assert broad["matched"] == ["city"]
+        assert specific["matched"] == ["city", "day"]
+
+    @pytest.mark.asyncio
+    async def test_fuzzy_comparison_only_runs_for_selected_pairs(self) -> None:
+        judge = AsyncMock()
+        judge.invoke.return_value = '{"match": true, "confidence": 1.0}'
+        result = await ToolArgsMatchMetric(fuzzy_match=True, llm_client=judge).evaluate(
+            EvalInput(
+                tool_calls=[
+                    ToolCall(name="weather", arguments={"city": "NYC"}),
+                    ToolCall(name="weather", arguments={"city": "Oslo"}),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="weather", args={"city": "Oslo"}),
+                    ExpectedTool(name="weather", args={"city": "New York City"}),
+                ],
+            )
+        )
+        assert result.score == 1.0
+        judge.invoke.assert_awaited_once()
+
     @pytest.mark.asyncio
     async def test_all_args_match(self):
         metric = ToolArgsMatchMetric()
