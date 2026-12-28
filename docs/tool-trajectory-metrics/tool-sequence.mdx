@@ -53,14 +53,14 @@ def test_workflow():
 Uses the **Longest Common Subsequence (LCS)** algorithm:
 
 ```
-score = LCS_length / max(expected_length, actual_length)
+score = LCS_length / max(expected_length, matched_length)
 ```
 
-This gives partial credit when extra tools appear between expected ones, or when some tools are out of order.
+Before scoring, each actual call is mapped to the expected tool it matches. Calls that match no expected tool are dropped, so `matched_length` counts only the calls that matched. An extra call between expected ones doesn't lower the score. To penalize extra calls, add `tool_call_accuracy`, which counts them by default. Tools called out of order get partial credit.
 
 ### Strict Mode
 
-All or nothing. The sequences must match exactly -- score is 1.0 if they do, 0.0 if they don't.
+All or nothing. The matched calls must follow the expected order exactly -- score is 1.0 if they do, 0.0 if they don't. As in non-strict mode, calls that match no expected tool are ignored.
 
 ```python
 @fe.tool_sequence(strict=True)  # All or nothing
@@ -73,8 +73,9 @@ All or nothing. The sequences must match exactly -- score is 1.0 if they do, 0.0
 ```python
 # Expected: A → B → C
 # Actual:   A → X → B → C
+# X matches no expected tool, so it is dropped: A → B → C
 # LCS: A, B, C (length 3)
-# Score: 3/4 = 0.75 ✓ (extra X allowed)
+# Score: 3/3 = 1.0 ✓ (extra X ignored)
 
 # Expected: A → B → C
 # Actual:   A → C → B
@@ -91,18 +92,22 @@ All or nothing. The sequences must match exactly -- score is 1.0 if they do, 0.0
 
 # Expected: A → B → C
 # Actual:   A → X → B → C
-# Score: 0.0 ✗ (extra tool breaks strict match)
+# Score: 1.0 ✓ (X matches no expected tool and is ignored)
+
+# Expected: A → B → C
+# Actual:   A → C → B
+# Score: 0.0 ✗ (order differs)
 ```
 
 ## Example Output
 
 ```
-tool_sequence: 0.75 (threshold: 0.80) ✗
-Reasoning: Sequence similarity: 3/4 tools in order
+tool_sequence: 0.67 (threshold: 0.80) ✗
+Reasoning: Sequence similarity: 2/3 tools in order
 Details:
   - Expected: validate → charge → confirm
-  - Actual: validate → log → charge → confirm
-  - Matched: validate, charge, confirm (in order)
+  - Actual: charge → validate → log → confirm
+  - Matched: charge → validate → confirm (log matches no expected tool)
 ```
 
 ## Use Cases
