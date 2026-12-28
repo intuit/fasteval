@@ -57,7 +57,7 @@ from fasteval_langfuse import langfuse_dataset
 import fasteval as fe
 
 @fe.correctness(threshold=0.85)
-@langfuse_dataset(name="qa-golden-set", version="v2")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_qa_quality(input, expected_output):
     response = my_agent(input)
     fe.score(response, expected_output, input=input)
@@ -68,7 +68,7 @@ def test_qa_quality(input, expected_output):
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `name` | `str` | Dataset name in Langfuse (required) |
-| `version` | `str` | Dataset version to use (optional) |
+| `version` | `str \| datetime` | Dataset version as a timestamp (ISO 8601 string or `datetime`); reads the dataset as it was at that time (optional) |
 
 ### How It Works
 
@@ -160,7 +160,7 @@ import fasteval as fe
 # Prompt A: Chain-of-thought
 @fe.correctness(threshold=0.85)
 @fe.relevance(threshold=0.8)
-@langfuse_dataset(name="qa-golden-set", version="v3")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_chain_of_thought_prompt(input, expected_output):
     """Evaluate chain-of-thought prompting strategy."""
     prompt = f"""
@@ -179,7 +179,7 @@ def test_chain_of_thought_prompt(input, expected_output):
 # Prompt B: Direct response
 @fe.correctness(threshold=0.85)
 @fe.relevance(threshold=0.8)
-@langfuse_dataset(name="qa-golden-set", version="v3")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_direct_prompt(input, expected_output):
     """Evaluate direct prompting strategy."""
     prompt = f"Answer this question concisely: {input}"

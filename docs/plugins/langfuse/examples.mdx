@@ -136,7 +136,7 @@ from fasteval_langfuse import langfuse_dataset
 
 @fe.correctness(threshold=0.85)
 @fe.relevance(threshold=0.8)
-@langfuse_dataset(name="qa-golden-set", version="v3")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_cot_prompt(input, expected_output):
     """Test chain-of-thought prompt."""
     response = agent_with_cot_prompt(input)
@@ -146,7 +146,7 @@ def test_cot_prompt(input, expected_output):
 # Version B: Baseline direct prompt
 @fe.correctness(threshold=0.85)
 @fe.relevance(threshold=0.8)
-@langfuse_dataset(name="qa-golden-set", version="v3")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_direct_prompt(input, expected_output):
     """Test direct prompt (baseline)."""
     response = agent_with_direct_prompt(input)
@@ -513,7 +513,7 @@ def test_weekly_fairness(trace_id, input, output, context, metadata):
 @fe.correctness(threshold=0.9)
 @fe.relevance(threshold=0.85)
 @fe.faithfulness(threshold=0.85)
-@langfuse_dataset(name="support-regression-suite", version="v2026-q1")
+@langfuse_dataset(name="support-regression-suite", version="2026-03-31T00:00:00Z")
 def test_pre_deploy_regression(input, expected_output, context):
     """Golden dataset - must pass before deploy."""
     response = customer_support_agent(input, context=context)

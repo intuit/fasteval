@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## fasteval-core (unreleased)
 
+### Dependencies
+
+- The `langfuse` extra now requires `langfuse>=4.0,<5.0`, matching the new fasteval-langfuse major release.
+
 ### Fixes
 
 - No more `Event loop is closed` errors from LLM judges with async SDK clients (`OpenAIClient`, `AnthropicClient`, httpx). `fe.score` ran each eval on a new event loop (`asyncio.run`), while those clients keep connections bound to the loop they first ran on. Closing them after that loop was gone logged `Task exception was never retrieved … Event loop is closed`; 1.3.2 stopped the failed calls but not this noise. `run_async` now reuses one event loop per thread, or a single background loop when a loop is already running (Jupyter), so clients and their connections are reused across evals.
@@ -26,8 +30,18 @@ All notable changes to this project will be documented in this file.
 
 ## fasteval-langfuse (unreleased)
 
+### Breaking changes
+
+- Requires the Langfuse Python SDK v4 (`langfuse>=4.0.0,<5.0.0`); v2 and v3 are no longer supported. The plugin used v2-only calls (`fetch_traces`, `score`, `DatasetItemClient.run()`) that v3 and v4 removed.
+- `@langfuse_dataset(version=...)` is now a timestamp (ISO 8601 string or `datetime`), e.g. `version="2026-01-15T00:00:00Z"`. The dataset is read as it was at that time. Labels such as `"v2"` are no longer accepted.
+
+### Changes
+
+- Traces are fetched through `api.trace.list` (paginated), scores are pushed with `create_score`, and dataset items are linked to experiment runs through `LangfuseClient.run_dataset_item()` (replaces `item.run()`).
+
 ### Dependencies
 
+- Requires fasteval-core 1.3.4 or later.
 - Requires fasteval-core 1.3.3 or later, which no longer logs "Event loop is closed" from async judge clients.
 - Requires fasteval-core 1.3.2 or later (the playground uses the tests' judge; async judge clients no longer fail with "Event loop is closed").
 

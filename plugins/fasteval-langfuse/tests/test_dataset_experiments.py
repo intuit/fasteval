@@ -1,5 +1,6 @@
 """Tests for Langfuse Experiments integration in dataset evaluation."""
 
+from contextlib import contextmanager
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 
 @pytest.fixture
 def mock_dataset_items():
-    """Create mock DatasetItemClient objects with .run() context manager support."""
+    """Create mock DatasetItem objects, each with a root span for scoring."""
     items = []
     for i in range(3):
         item = MagicMock()
@@ -15,13 +16,7 @@ def mock_dataset_items():
         item.input = f"question {i}"
         item.expected_output = f"answer {i}"
         item.metadata = {"difficulty": "easy"} if i == 0 else {}
-        item.version = "v1"
-
-        root_span = MagicMock()
-        root_span.score_trace = MagicMock()
-        item.run.return_value.__enter__ = MagicMock(return_value=root_span)
-        item.run.return_value.__exit__ = MagicMock(return_value=False)
-        item._root_span = root_span
+        item._root_span = MagicMock()
 
         items.append(item)
     return items
@@ -45,6 +40,17 @@ def mock_score_result():
 
     result.metric_results = [mr1, mr2]
     return result
+
+
+def _wire_run_dataset_item(mock_client, items):
+    """Make mock_client.run_dataset_item yield each item's root span."""
+    spans = {id(item): item._root_span for item in items}
+
+    @contextmanager
+    def run_dataset_item(item, run_name, **kwargs):
+        yield spans[id(item)]
+
+    mock_client.run_dataset_item = MagicMock(side_effect=run_dataset_item)
 
 
 def _make_client_with_mock(mock_dataset_items):
@@ -73,19 +79,19 @@ class TestFetchDatasetRaw:
 
         raw = client.fetch_dataset_raw(name="test-dataset")
 
-        assert raw is mock_dataset_items
-        assert len(raw) == 3
-        assert hasattr(raw[0], "run")
-        mock_langfuse.get_dataset.assert_called_once_with("test-dataset")
+        assert raw == mock_dataset_items
+        mock_langfuse.get_dataset.assert_called_once_with("test-dataset", version=None)
 
-    def test_filters_by_version(self, mock_dataset_items):
-        mock_dataset_items[1].version = "v2"
-        client, _ = _make_client_with_mock(mock_dataset_items)
+    def test_version_passed_to_get_dataset_as_datetime(self, mock_dataset_items):
+        from datetime import datetime, timezone
 
-        raw = client.fetch_dataset_raw(name="test-dataset", version="v1")
+        client, mock_langfuse = _make_client_with_mock(mock_dataset_items)
 
-        assert len(raw) == 2
-        assert all(item.version == "v1" for item in raw)
+        client.fetch_dataset_raw(name="test-dataset", version="2026-01-02T03:04:05Z")
+
+        mock_langfuse.get_dataset.assert_called_once_with(
+            "test-dataset", version=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+        )
 
     def test_no_version_filter_returns_all(self, mock_dataset_items):
         client, _ = _make_client_with_mock(mock_dataset_items)
@@ -107,6 +113,7 @@ class TestDatasetExperimentsIntegration:
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
         mock_client.fetch_dataset_raw.return_value = mock_dataset_items
+        _wire_run_dataset_item(mock_client, mock_dataset_items)
 
         config = MagicMock()
         config.score_name_prefix = "fasteval_"
@@ -127,11 +134,12 @@ class TestDatasetExperimentsIntegration:
             kwargs={},
         )
 
-        for item in mock_dataset_items:
-            item.run.assert_called_once()
-            run_name_arg = item.run.call_args
-            actual_run_name = run_name_arg[1].get("run_name") or run_name_arg[0][0]
-            assert actual_run_name.startswith("fasteval-my_test_func-")
+        assert mock_client.run_dataset_item.call_count == len(mock_dataset_items)
+        for item, run_call in zip(
+            mock_dataset_items, mock_client.run_dataset_item.call_args_list
+        ):
+            assert run_call[0][0] is item
+            assert run_call[1]["run_name"].startswith("fasteval-my_test_func-")
 
     @patch("fasteval.core.scoring.get_last_score_result")
     @patch("fasteval_langfuse.decorators.get_config")
@@ -147,6 +155,7 @@ class TestDatasetExperimentsIntegration:
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
         mock_client.fetch_dataset_raw.return_value = mock_dataset_items
+        _wire_run_dataset_item(mock_client, mock_dataset_items)
 
         config = MagicMock()
         config.score_name_prefix = "fasteval_"
@@ -189,6 +198,7 @@ class TestDatasetExperimentsIntegration:
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
         mock_client.fetch_dataset_raw.return_value = mock_dataset_items
+        _wire_run_dataset_item(mock_client, mock_dataset_items)
 
         config = MagicMock()
         config.score_name_prefix = "fasteval_"
@@ -256,6 +266,7 @@ class TestDatasetExperimentsIntegration:
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
         mock_client.fetch_dataset_raw.return_value = mock_dataset_items
+        _wire_run_dataset_item(mock_client, mock_dataset_items)
 
         config = MagicMock()
         config.score_name_prefix = "fasteval_"
@@ -289,6 +300,7 @@ class TestDatasetExperimentsIntegration:
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
         mock_client.fetch_dataset_raw.return_value = mock_dataset_items
+        _wire_run_dataset_item(mock_client, mock_dataset_items)
 
         config = MagicMock()
         config.score_name_prefix = "fasteval_"
@@ -310,9 +322,7 @@ class TestDatasetExperimentsIntegration:
         )
 
         run_names = set()
-        for item in mock_dataset_items:
-            run_call = item.run.call_args
-            rn = run_call[1].get("run_name") or run_call[0][0]
-            run_names.add(rn)
+        for run_call in mock_client.run_dataset_item.call_args_list:
+            run_names.add(run_call[1]["run_name"])
 
         assert len(run_names) == 1, "All items should share the same run_name"

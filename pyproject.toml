@@ -38,7 +38,7 @@ Changelog = "https://github.com/intuit/fasteval/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.30"]
-langfuse = ["langfuse>=2.0"]
+langfuse = ["langfuse>=4.0,<5.0"]
 
 # Vision-Language evaluation (GPT-4V, Claude Vision, etc.)
 vision = [

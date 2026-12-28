@@ -96,14 +96,14 @@ from fasteval_langfuse import langfuse_dataset
 
 # Basic usage
 @fe.correctness(threshold=0.8)
-@langfuse_dataset(name="qa-golden-set", version="v2")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_qa_dataset(input, expected_output):
     response = my_agent(input)
     fe.score(response, expected_output, input=input)
 
 # Using custom metadata fields
 @fe.correctness(threshold=0.8)
-@langfuse_dataset(name="qa-golden-set", version="v2")
+@langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
 def test_with_metadata(input, expected_output, difficulty, category):
     # difficulty and category come from item.metadata
     response = my_agent(input)
