@@ -105,7 +105,6 @@ class TestFetchTraces:
         assert len(client.fetch_traces(limit=3)) == 3
 
 
-
 class TestPushScore:
     def test_push_score(self):
         client = _make_mock_client()
