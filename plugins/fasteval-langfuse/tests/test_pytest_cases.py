@@ -63,6 +63,7 @@ CONFTEST = textwrap.dedent("""
         Item("i3", "q3", "bye", {"tier": "free", "id": "meta-id"}),
     ]
     client = MagicMock()
+    client.run_dataset_item.side_effect = lambda item, run_name, **kw: item.run(run_name)
     client.fetch_dataset_raw.return_value = ITEMS
     d.LangfuseClient = MagicMock(return_value=client)
     d.TraceFetcher = MagicMock(return_value=fetcher)

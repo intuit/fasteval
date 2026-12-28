@@ -1,5 +1,6 @@
 """Tests for fasteval_langfuse.client."""
 
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -49,7 +50,9 @@ class TestFetchTraces:
         mock_trace.output = "world"
         mock_trace.scores = []
 
-        client._client.fetch_traces.return_value = MagicMock(data=[mock_trace])
+        client._client.api.trace.list.return_value = MagicMock(
+            data=[mock_trace], meta=MagicMock(total_pages=1)
+        )
 
         result = client.fetch_traces(project="test")
         assert len(result) == 1
@@ -59,7 +62,9 @@ class TestFetchTraces:
 
     def test_fetch_traces_with_filters(self):
         client = _make_mock_client()
-        client._client.fetch_traces.return_value = MagicMock(data=[])
+        client._client.api.trace.list.return_value = MagicMock(
+            data=[], meta=MagicMock(total_pages=1)
+        )
 
         client.fetch_traces(
             project="prod",
@@ -71,18 +76,41 @@ class TestFetchTraces:
             limit=10,
         )
 
-        call_kwargs = client._client.fetch_traces.call_args
-        assert call_kwargs[1]["tags"] == ["support"]
-        assert call_kwargs[1]["user_id"] == "u1"
-        assert call_kwargs[1]["session_id"] == "s1"
-        assert call_kwargs[1]["limit"] == 10
+        call_kwargs = client._client.api.trace.list.call_args[1]
+        assert call_kwargs["name"] == "prod"
+        assert call_kwargs["tags"] == ["support"]
+        assert call_kwargs["user_id"] == "u1"
+        assert call_kwargs["session_id"] == "s1"
+        assert call_kwargs["limit"] == 10
+        assert call_kwargs["from_timestamp"] == datetime(2026, 1, 1)
+        assert call_kwargs["to_timestamp"] == datetime(2026, 1, 2)
+
+    def test_fetch_traces_paginates_up_to_limit(self):
+        client = _make_mock_client()
+
+        def trace(i):
+            t = MagicMock()
+            t.id = f"t-{i}"
+            return t
+
+        pages = [
+            MagicMock(data=[trace(0), trace(1)], meta=MagicMock(total_pages=3)),
+            MagicMock(data=[trace(2), trace(3)], meta=MagicMock(total_pages=3)),
+            MagicMock(data=[trace(4), trace(5)], meta=MagicMock(total_pages=3)),
+        ]
+        client._client.api.trace.list.side_effect = pages
+
+        assert len(client.fetch_traces()) == 6
+        client._client.api.trace.list.side_effect = pages[:2]
+        assert len(client.fetch_traces(limit=3)) == 3
+
 
 
 class TestPushScore:
     def test_push_score(self):
         client = _make_mock_client()
         client.push_score(trace_id="t-1", name="correctness", value=0.9, comment="Good")
-        client._client.score.assert_called_once_with(
+        client._client.create_score.assert_called_once_with(
             trace_id="t-1", name="correctness", value=0.9, comment="Good"
         )
 

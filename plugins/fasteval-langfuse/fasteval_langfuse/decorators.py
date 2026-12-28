@@ -18,7 +18,7 @@ import os
 import tempfile
 import time
 from datetime import datetime
-from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar
+from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar, Union
 
 from fasteval.core.datasets import Case, Dataset
 from fasteval_langfuse.client import LangfuseClient
@@ -253,7 +253,7 @@ def _execute_trace_evaluation(
 
 def langfuse_dataset(
     name: str,
-    version: Optional[str] = None,
+    version: Optional[Union[str, datetime]] = None,
 ) -> Callable[[F], F]:
     """
     Fetch and evaluate dataset items from Langfuse, one test case per item.
@@ -261,26 +261,27 @@ def langfuse_dataset(
     Similar to @fe.csv(), but fetches data from Langfuse datasets. Dataset
     fields (input, expected_output, item_id, and item metadata keys) are
     passed as parameters - declare what you need in the function signature.
-    Every item is linked to one Langfuse experiment run (item.run()), so runs
+    Every item is linked to one Langfuse experiment run (client.run_dataset_item()), so runs
     can be compared side by side in Langfuse.
 
     Args:
         name: Dataset name in Langfuse
-        version: Optional dataset version
+        version: Optional dataset version, a timestamp (datetime or ISO 8601 string);
+            the dataset is read as it was at that time
 
     Example:
         from fasteval_langfuse import langfuse_dataset
         import fasteval as fe
 
         @fe.correctness(threshold=0.8)
-        @langfuse_dataset(name="qa-golden-set", version="v2")
+        @langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
         def test_qa_dataset(input, expected_output):
             response = my_agent(input)
             fe.score(response, expected_output, input=input)
 
         # With custom metadata fields (absent ones are passed as None)
         @fe.correctness(threshold=0.8)
-        @langfuse_dataset(name="qa-golden-set", version="v2")
+        @langfuse_dataset(name="qa-golden-set", version="2026-01-15T00:00:00Z")
         def test_with_metadata(input, expected_output, user_type, complexity):
             response = my_agent(input)
             fe.score(response, expected_output, input=input)
@@ -329,7 +330,13 @@ def langfuse_dataset(
                 return
             try:
                 _run_dataset_item(
-                    func, is_async, payload["item"], payload["run_name"], args, kwargs
+                    client(),
+                    func,
+                    is_async,
+                    payload["item"],
+                    payload["run_name"],
+                    args,
+                    kwargs,
                 )
             finally:
                 client().flush()
@@ -352,13 +359,13 @@ def _execute_dataset_evaluation(
     func: Callable,
     is_async: bool,
     name: str,
-    version: Optional[str],
+    version: Optional[Union[str, datetime]],
     args: tuple,
     kwargs: dict,
 ) -> None:
     """Evaluate every dataset item in one call (direct, non-pytest use).
 
-    Uses item.run() to create linked traces in Langfuse, enabling the
+    Uses client.run_dataset_item() to create linked traces in Langfuse, enabling the
     Experiments comparison UI for side-by-side run analysis. Every item is
     evaluated and scored even after a failure; failures are raised at the end.
     """
@@ -379,7 +386,7 @@ def _execute_dataset_evaluation(
         for item in raw_items:
             try:
                 _run_dataset_item(
-                    func, is_async, item, run_name, args, kwargs, defaults
+                    client, func, is_async, item, run_name, args, kwargs, defaults
                 )
             except Exception as e:
                 failures.append((item.id, e))
@@ -446,6 +453,7 @@ def _run_case(
 
 
 def _run_dataset_item(
+    client: LangfuseClient,
     func: Callable,
     is_async: bool,
     item: Any,
@@ -456,7 +464,7 @@ def _run_dataset_item(
 ) -> None:
     config = get_config()
     params = {**(defaults or {}), **_dataset_item_params(item)}
-    with item.run(run_name=run_name) as root_span:
+    with client.run_dataset_item(item, run_name=run_name) as root_span:
 
         def score(result: Any) -> None:
             if not result:

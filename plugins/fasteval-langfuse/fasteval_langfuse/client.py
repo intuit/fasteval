@@ -1,6 +1,8 @@
 """Langfuse SDK wrapper for fasteval integration."""
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from contextlib import contextmanager
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Union
 
 from fasteval_langfuse.config import get_config
 
@@ -49,13 +51,13 @@ class LangfuseClient:
             from langfuse import Langfuse
         except ImportError as e:
             raise ImportError(
-                "Langfuse SDK not installed. Install with: pip install langfuse>=2.0.0"
+                "Langfuse SDK not installed. Install with: pip install 'langfuse>=4.0.0'"
             ) from e
 
         self._client = Langfuse(
             public_key=self.public_key,
             secret_key=self.secret_key,
-            host=self.host,
+            base_url=self.host,
         )
 
     def fetch_traces(
@@ -83,26 +85,27 @@ class LangfuseClient:
         Returns:
             List of trace dictionaries
         """
-        # Build filter parameters
-        filters = {}
-        if tags:
-            filters["tags"] = tags
-        if user_id:
-            filters["user_id"] = user_id
-        if session_id:
-            filters["session_id"] = session_id
-
-        # Fetch traces using Langfuse SDK
-        traces = self._client.fetch_traces(
-            name=project,
-            from_timestamp=from_timestamp,
-            to_timestamp=to_timestamp,
-            limit=limit,
-            **filters,
-        )
-
-        # Convert to dict format
-        return [self._trace_to_dict(trace) for trace in traces.data]
+        # The v4 API is paginated; collect pages until ``limit`` is reached.
+        traces: List[Dict[str, Any]] = []
+        page = 1
+        while limit is None or len(traces) < limit:
+            page_size = 100 if limit is None else min(100, limit - len(traces))
+            response = self._client.api.trace.list(
+                page=page,
+                limit=page_size,
+                name=project,
+                tags=tags or None,
+                user_id=user_id,
+                session_id=session_id,
+                from_timestamp=_to_datetime(from_timestamp),
+                to_timestamp=_to_datetime(to_timestamp),
+            )
+            traces.extend(self._trace_to_dict(t) for t in response.data)
+            total_pages = getattr(response.meta, "total_pages", page)
+            if not response.data or page >= total_pages:
+                break
+            page += 1
+        return traces if limit is None else traces[:limit]
 
     def push_score(
         self,
@@ -120,7 +123,7 @@ class LangfuseClient:
             value: Score value (0.0-1.0)
             comment: Optional score comment/reasoning
         """
-        self._client.score(
+        self._client.create_score(
             trace_id=trace_id,
             name=name,
             value=value,
@@ -130,31 +133,63 @@ class LangfuseClient:
     def fetch_dataset_raw(
         self,
         name: str,
-        version: Optional[str] = None,
+        version: Optional[Union[str, datetime]] = None,
     ) -> List[Any]:
         """
-        Return native Langfuse DatasetItemClient objects.
+        Return native Langfuse ``DatasetItem`` objects.
 
-        Preserves the original SDK objects so callers can use item.run()
-        to create linked traces in Langfuse Experiments.
+        Pass them to :meth:`run_dataset_item` to create linked traces in
+        Langfuse Experiments.
 
         Args:
             name: Dataset name
-            version: Optional dataset version
+            version: Optional dataset version (a timestamp: ``datetime`` or
+                ISO 8601 string); returns the dataset as of that time
 
         Returns:
-            List of DatasetItemClient objects
+            List of DatasetItem objects
         """
-        dataset = self._client.get_dataset(name)
-        items = dataset.items
-        if version:
-            items = [item for item in items if item.version == version]
-        return items
+        dataset = self._client.get_dataset(name, version=_to_datetime(version))
+        return list(dataset.items)
+
+    @contextmanager
+    def run_dataset_item(
+        self,
+        item: Any,
+        run_name: str,
+        description: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Iterator[Any]:
+        """
+        Trace one dataset item as part of an experiment run.
+
+        v4 dataset items have no ``run()`` method, so this does what it did:
+        opens a root span and links its trace to the item under ``run_name``.
+        Yields the root span (use ``span.score_trace(...)`` to attach scores).
+        """
+        with self._client.start_as_current_observation(
+            name="experiment-item-run"
+        ) as span:
+            with span.start_as_current_observation(
+                name="experiment-item-task",
+                as_type="span",
+                input=getattr(item, "input", None),
+                metadata=getattr(item, "metadata", None),
+            ) as task_span:
+                self._client.api.dataset_run_items.create(
+                    run_name=run_name,
+                    run_description=description,
+                    metadata=metadata,
+                    dataset_item_id=item.id,
+                    trace_id=span.trace_id,
+                    observation_id=task_span.id,
+                )
+                yield span
 
     def fetch_dataset(
         self,
         name: str,
-        version: Optional[str] = None,
+        version: Optional[Union[str, datetime]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Fetch dataset items from Langfuse as dictionaries.
@@ -196,3 +231,10 @@ class LangfuseClient:
     def flush(self) -> None:
         """Flush pending scores to Langfuse."""
         self._client.flush()
+
+
+def _to_datetime(value: Optional[Union[str, datetime]]) -> Optional[datetime]:
+    """Coerce an ISO 8601 string (``Z`` suffix allowed) to a datetime."""
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))

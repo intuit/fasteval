@@ -62,6 +62,7 @@ def lf(monkeypatch):
             )
 
     client = MagicMock()
+    client.run_dataset_item.side_effect = lambda item, run_name, **kw: item.run(run_name)
     client.fetch_dataset_raw.return_value = [
         Item("i1", {"tier": "gold"}),
         Item("i2", {}),
