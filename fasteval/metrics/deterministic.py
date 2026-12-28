@@ -4,6 +4,7 @@ import fnmatch
 import json
 import logging
 import re
+from collections import deque
 from typing import Any, Dict, List, Optional, Set, Type, Union
 
 from pydantic import BaseModel, ValidationError
@@ -872,6 +873,57 @@ or
 
         return total_score, len(expected_args), matched_keys, partial_keys, missing_keys
 
+    def _pair_calls(
+        self, expected_tools: List[ExpectedTool], actual_tools: List[ToolCall]
+    ) -> Dict[int, ToolCall]:
+        """Maximize matched arguments without counting any call twice."""
+        # One argument outweighs any tie-break on the number of calls paired.
+        # Use deterministic comparisons here, even for fuzzy scoring.
+        scale = len(expected_tools) + 1
+        weights = [
+            {
+                j: self._match_args(call.arguments, expected.args)[0] * scale + 1
+                for j, call in enumerate(actual_tools)
+                if expected.args and _match_tool_name(call.name, expected.name)
+            }
+            for expected in expected_tools
+        ]
+
+        # Add one expectation at a time. An augmenting path can move an earlier
+        # match (e.g. search_*) to free the only call for a more specific one.
+        owner: Dict[int, int] = {}
+        for start, candidates in enumerate(weights):
+            # Previous pairs are already optimal. The new expectation can add
+            # at most its best individual score.
+            upper_bound = max(candidates.values(), default=0)
+            gains = {start: 0}
+            previous: Dict[int, tuple[int, int]] = {}
+            pending = deque([start])
+            best_gain = 0
+            best: Optional[tuple[int, int]] = None
+            while pending and best_gain < upper_bound:
+                i = pending.popleft()
+                for j, weight in weights[i].items():
+                    gain = gains[i] + weight
+                    if j in owner:
+                        displaced = owner[j]
+                        gain -= weights[displaced][j]
+                        if displaced in gains and gain <= gains[displaced]:
+                            continue
+                        gains[displaced] = gain
+                        previous[displaced] = (i, j)
+                        pending.append(displaced)
+                    if gain > best_gain:
+                        best_gain = gain
+                        best = (i, j)
+
+            while best is not None:
+                i, j = best
+                owner[j] = i
+                best = previous.get(i)
+
+        return {i: actual_tools[j] for j, i in owner.items()}
+
     async def evaluate(self, eval_input: EvalInput) -> MetricResult:
         """Evaluate tool arguments match."""
         actual_tools = eval_input.tool_calls
@@ -890,17 +942,12 @@ or
         total_matched_score = 0.0  # Use float for fuzzy matching
         details_per_tool: List[Dict[str, Any]] = []
 
-        for expected in expected_tools:
+        pairs = self._pair_calls(expected_tools, actual_tools)
+        for index, expected in enumerate(expected_tools):
             if not expected.args:
                 continue  # No args to check for this tool
 
-            # Find matching actual tool
-            matching_actual = None
-            for actual in actual_tools:
-                if _match_tool_name(actual.name, expected.name):
-                    matching_actual = actual
-                    break
-
+            matching_actual = pairs.get(index)
             if matching_actual is None:
                 # Tool not called - count all expected args as missing
                 total_expected_args += len(expected.args)
