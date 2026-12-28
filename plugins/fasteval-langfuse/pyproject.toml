@@ -8,7 +8,7 @@ readme = "README.md"
 requires-python = ">=3.10,<4.0"
 
 dependencies = [
-    "fasteval-core>=1.3.3",
+    "fasteval-core>=1.3.4",
     "langfuse>=4.0.0,<5.0.0",
     "pydantic>=2.0.0",
 ]
