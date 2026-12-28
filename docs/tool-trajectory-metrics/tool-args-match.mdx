@@ -51,7 +51,17 @@ def test_search_agent():
 score = matched_args / total_expected_args
 ```
 
-For each expected tool, the metric finds the matching actual tool call, compares expected args against actual args, and counts matches (exact or fuzzy).
+Each actual call can satisfy at most one expectation with arguments. Among
+calls whose names match (including wildcard patterns), the metric pairs calls
+to maximize the total number of matching arguments. Ties favor pairing more
+calls. Use `tool_sequence` to check call order separately.
+
+For example, if you expect `weather(city="Oslo")` and `weather(city="Kyoto")`,
+both calls in either order score 1.0. A single Oslo call scores 0.5, even if
+both expectations ask for Oslo.
+
+Pairing uses the deterministic comparisons below. With `fuzzy_match=True`,
+the judge only compares differing values in the selected pairs.
 
 ## Argument Comparison
 
