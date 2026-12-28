@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Dependencies
 
-- The `langfuse` extra now requires `langfuse>=4.0,<5.0`, matching fasteval-langfuse 4.0.0.
+- The `langfuse` extra now requires `langfuse>=4.0,<5.0`, matching the new fasteval-langfuse major release.
 
 ### Fixes
 
@@ -28,7 +28,7 @@ All notable changes to this project will be documented in this file.
 - `shutdown()` / `shutdown_observer()` no longer lose queued observations. The worker waited out the full flush interval (5s by default, the same as the shutdown join timeout) before flushing, so shutdown, including at process exit, often returned before anything was flushed. The worker now flushes and drains as soon as shutdown is requested.
 - `shutdown()` flushes observations queued before a worker was started.
 
-## fasteval-langfuse 4.0.0 (unreleased)
+## fasteval-langfuse (unreleased)
 
 ### Breaking changes
 
