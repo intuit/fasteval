@@ -54,6 +54,8 @@ score = matched_tools / max(expected_required, actual_count)
 
 The metric compares actual tool names against expected tool patterns, counts how many required tools were called, and optionally penalizes extra tool calls.
 
+Each call can match at most one expected tool. If the agent should call a tool twice, list it twice.
+
 ## The `ExpectedTool` Model
 
 ```python

@@ -56,7 +56,7 @@ Uses the **Longest Common Subsequence (LCS)** algorithm:
 score = LCS_length / max(expected_length, matched_length)
 ```
 
-Before scoring, each actual call is mapped to the expected tool it matches. Calls that match no expected tool are dropped, so `matched_length` counts only the calls that matched. An extra call between expected ones doesn't lower the score. To penalize extra calls, add `tool_call_accuracy`, which counts them by default. Tools called out of order get partial credit.
+Before scoring, each actual call is mapped to the expected tool it matches, and each expected tool is used once. If the agent should call a tool twice, list it twice. Calls that match no remaining expected tool, and calls to optional tools (`required=False`), are dropped, so `matched_length` counts only the calls that matched. An extra call between expected ones doesn't lower the score. To penalize extra calls, add `tool_call_accuracy`, which counts them by default. Tools called out of order get partial credit.
 
 ### Strict Mode
 

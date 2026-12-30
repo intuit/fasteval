@@ -1,6 +1,7 @@
 """Tests for fasteval.metrics.deterministic."""
 
 import re
+from typing import List
 from unittest.mock import AsyncMock
 
 import pytest
@@ -391,6 +392,64 @@ class TestToolCallAccuracyMetric:
         )
         assert result.score == 0.0
 
+    @pytest.mark.asyncio
+    async def test_repeated_tool_counts_each_call(self) -> None:
+        names = ["search", "book", "search"]
+        result = await ToolCallAccuracyMetric().evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name=name) for name in names],
+                expected_tools=[ExpectedTool(name=name) for name in names],
+            )
+        )
+        assert result.score == 1.0
+        assert result.details["matched"] == names
+        assert result.details["missing"] == []
+
+    @pytest.mark.asyncio
+    async def test_one_call_cannot_satisfy_two_expected_tools(self) -> None:
+        result = await ToolCallAccuracyMetric().evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name="search")],
+                expected_tools=[
+                    ExpectedTool(name="search"),
+                    ExpectedTool(name="search"),
+                ],
+            )
+        )
+        assert result.score == 0.5
+        assert result.details["missing"] == ["search"]
+
+    @pytest.mark.asyncio
+    async def test_overlapping_patterns_use_different_calls(self) -> None:
+        result = await ToolCallAccuracyMetric().evaluate(
+            EvalInput(
+                tool_calls=[
+                    ToolCall(name="search_flights"),
+                    ToolCall(name="search_hotels"),
+                ],
+                expected_tools=[
+                    ExpectedTool(name="search_*"),
+                    ExpectedTool(name="search_flights"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+        assert result.details["matched"] == ["search_hotels", "search_flights"]
+
+    @pytest.mark.asyncio
+    async def test_optional_tool_leaves_call_for_required_tool(self) -> None:
+        result = await ToolCallAccuracyMetric().evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name="search_flights")],
+                expected_tools=[
+                    ExpectedTool(name="search_*", required=False),
+                    ExpectedTool(name="search_flights"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+        assert result.details["missing"] == []
+
 
 # ── ToolSequenceMetric ───────────────────────────────────────────────────────
 
@@ -467,6 +526,60 @@ class TestToolSequenceMetric:
                 expected_tools=[
                     ExpectedTool(name="a", required=False),
                 ],
+            )
+        )
+        assert result.score == 1.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("strict", [False, True])
+    async def test_repeated_tool_in_order(self, strict: bool) -> None:
+        names = ["search", "book", "search"]
+        result = await ToolSequenceMetric(strict=strict).evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name=name) for name in names],
+                expected_tools=[ExpectedTool(name=name) for name in names],
+            )
+        )
+        assert result.score == 1.0
+        assert result.details["matched_sequence"] == names
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("strict, score", [(False, 2 / 3), (True, 0.0)])
+    async def test_repeated_tool_out_of_order(self, strict: bool, score: float) -> None:
+        result = await ToolSequenceMetric(strict=strict).evaluate(
+            EvalInput(
+                tool_calls=[
+                    ToolCall(name=name) for name in ["search", "search", "book"]
+                ],
+                expected_tools=[
+                    ExpectedTool(name=name) for name in ["search", "book", "search"]
+                ],
+            )
+        )
+        assert result.score == pytest.approx(score)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("calls", [["a", "b"], ["a", "retry", "a", "b"]])
+    async def test_optional_tools_are_ignored(self, calls: List[str]) -> None:
+        result = await ToolSequenceMetric(strict=True).evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name=name) for name in calls],
+                expected_tools=[
+                    ExpectedTool(name="a"),
+                    ExpectedTool(name="retry", required=False),
+                    ExpectedTool(name="a", required=False),
+                    ExpectedTool(name="b"),
+                ],
+            )
+        )
+        assert result.score == 1.0
+
+    @pytest.mark.asyncio
+    async def test_extra_repeat_is_ignored(self) -> None:
+        result = await ToolSequenceMetric(strict=True).evaluate(
+            EvalInput(
+                tool_calls=[ToolCall(name=name) for name in ["a", "a", "b"]],
+                expected_tools=[ExpectedTool(name="a"), ExpectedTool(name="b")],
             )
         )
         assert result.score == 1.0
