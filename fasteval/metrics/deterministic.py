@@ -438,6 +438,36 @@ def _match_tool_name(actual_name: str, expected_pattern: str) -> bool:
     return fnmatch.fnmatch(actual_name, expected_pattern)
 
 
+def _pair_tool_names(
+    expected_tools: List[ExpectedTool], actual_names: List[str]
+) -> Dict[int, str]:
+    """
+    Pair each expected tool with its own call, matching as many as possible.
+
+    Returns: matched call name by index in expected_tools
+    """
+    owner: Dict[int, int] = {}  # Call index -> expected index
+
+    def assign(i: int, seen: Set[int]) -> bool:
+        for j, name in enumerate(actual_names):
+            if j in seen or not _match_tool_name(name, expected_tools[i].name):
+                continue
+            seen.add(j)
+            # Take a free call, or one whose expected tool can use another call
+            if j not in owner or assign(owner[j], seen):
+                owner[j] = i
+                return True
+        return False
+
+    # Required tools go first, so an optional one can't take their only call
+    for i in sorted(
+        range(len(expected_tools)), key=lambda i: not expected_tools[i].required
+    ):
+        assign(i, set())
+
+    return {i: actual_names[j] for j, i in owner.items()}
+
+
 class ToolCallAccuracyMetric(Metric):
     """
     Measures if the correct tools were called.
@@ -486,26 +516,15 @@ class ToolCallAccuracyMetric(Metric):
         # Get actual tool names
         actual_names = [tc.name for tc in actual_tools]
 
-        # Match expected tools against actual
-        matched: List[str] = []
-        missing: List[str] = []
-        required_count = 0
-
-        for expected in expected_tools:
-            if expected.required:
-                required_count += 1
-
-            # Check if any actual tool matches this expected tool
-            found = False
-            for actual_name in actual_names:
-                if _match_tool_name(actual_name, expected.name):
-                    if actual_name not in matched:
-                        matched.append(actual_name)
-                    found = True
-                    break
-
-            if not found and expected.required:
-                missing.append(expected.name)
+        # Match expected tools against actual, using each call at most once
+        pairs = _pair_tool_names(expected_tools, actual_names)
+        matched = [pairs[i] for i in sorted(pairs)]
+        missing = [
+            expected.name
+            for i, expected in enumerate(expected_tools)
+            if expected.required and i not in pairs
+        ]
+        required_count = sum(expected.required for expected in expected_tools)
 
         # Calculate extra tools (not matching any expected pattern)
         extra: List[str] = []
@@ -608,13 +627,16 @@ class ToolSequenceMetric(Metric):
     ) -> List[str]:
         """
         Match actual tool names to expected patterns, preserving order.
-        Returns matched expected names in order found.
+        Returns matched expected names in order found. Each expected tool is
+        used once, so a tool expected twice can match two calls.
         """
         matched = []
+        remaining = list(expected)
         for actual_name in actual:
-            for exp in expected:
-                if _match_tool_name(actual_name, exp.name) and exp.name not in matched:
+            for i, exp in enumerate(remaining):
+                if _match_tool_name(actual_name, exp.name):
                     matched.append(exp.name)
+                    del remaining[i]
                     break
         return matched
 
@@ -633,7 +655,8 @@ class ToolSequenceMetric(Metric):
             )
 
         # Get required expected tool names in order
-        expected_names = [exp.name for exp in expected_tools if exp.required]
+        required_tools = [exp for exp in expected_tools if exp.required]
+        expected_names = [exp.name for exp in required_tools]
         actual_names = [tc.name for tc in actual_tools]
 
         if not expected_names:
@@ -646,7 +669,8 @@ class ToolSequenceMetric(Metric):
             )
 
         # Map actual to expected patterns (for wildcard support)
-        matched_sequence = self._match_sequences(actual_names, expected_tools)
+        # Optional tools are left out, so calling one doesn't break the sequence
+        matched_sequence = self._match_sequences(actual_names, required_tools)
 
         if self.strict:
             # Exact sequence match
