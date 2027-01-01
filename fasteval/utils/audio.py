@@ -251,6 +251,7 @@ def calculate_wer(
                 jiwer.RemoveMultipleSpaces(),
                 jiwer.RemovePunctuation(),
                 jiwer.Strip(),
+                jiwer.ReduceToListOfListOfWords(),
             ]
         )
         return jiwer.wer(
@@ -297,6 +298,7 @@ def calculate_cer(
                 jiwer.ToLowerCase(),
                 jiwer.RemoveMultipleSpaces(),
                 jiwer.Strip(),
+                jiwer.ReduceToListOfListOfChars(),
             ]
         )
         return jiwer.cer(
@@ -337,6 +339,7 @@ def calculate_mer(
                 jiwer.RemoveMultipleSpaces(),
                 jiwer.RemovePunctuation(),
                 jiwer.Strip(),
+                jiwer.ReduceToListOfListOfWords(),
             ]
         )
         return jiwer.mer(
