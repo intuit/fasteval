@@ -14,8 +14,7 @@ Requires: pip install fasteval-core[multimodal] or specific extras
 import logging
 from typing import Any, List, Optional
 
-from fasteval.metrics.llm import BaseLLMMetric
-from fasteval.metrics.vision import BaseVisionMetric
+from fasteval.metrics.vision import BaseVisionMetric, PromptAdherenceMetric
 from fasteval.models.evaluation import EvalInput, MetricResult
 from fasteval.providers.base import LLMClient
 
@@ -471,7 +470,7 @@ Respond with JSON only:
 {{"score": <0.0 to 1.0>, "reasoning": "<assess each dimension, verify document extraction accuracy, check query coverage>"}}"""
 
 
-class CLIPScoreMetric(BaseLLMMetric):
+class CLIPScoreMetric(PromptAdherenceMetric):
     """
     Evaluate image-text alignment using CLIP-style scoring.
 
@@ -524,7 +523,7 @@ Simulate a CLIP-style alignment score by considering:
 Provide your evaluation as JSON:
 {{"score": <0.0 to 1.0>, "reasoning": "<describe alignment analysis>"}}
 
-Score 0.0 = No alignment between text and (hypothetical) image
+Score 0.0 = No alignment between text and image
 Score 0.5 = Partial alignment, some elements match
 Score 1.0 = Perfect alignment, text accurately describes image"""
 
